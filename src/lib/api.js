@@ -12,6 +12,7 @@ export async function gradeTranscript(text, ocName, source, signal) {
   const body = JSON.stringify({
     model: API_MODEL,
     max_tokens: 8192,
+    temperature: 0,
     system: sys,
     messages: [{
       role: "user",
