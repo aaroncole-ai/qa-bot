@@ -64,19 +64,70 @@ export default function QAMasterBot() {
   const [newOCName, setNewOCName] = useState("");
   const [newOCMgr, setNewOCMgr] = useState(DEFAULT_MANAGERS[0]);
   const [editingOC, setEditingOC] = useState(null);
+  const [cloudOk, setCloudOk] = useState(null); // null=loading, true=connected, false=local-only
 
   const abortRef = useRef(null);
   const intervalRef = useRef(null);
 
-  // ── Load from localStorage ────────────────────────────────────
+  // ── Cloud sync helpers (fire-and-forget, localStorage is source of truth) ──
+  const cloudPost = useCallback((url, body) => {
+    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  }, []);
+  const cloudPut = useCallback((url, body) => {
+    fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+  }, []);
+  const cloudDelete = useCallback((url) => {
+    fetch(url, { method: "DELETE" }).catch(() => {});
+  }, []);
+
+  // ── Load: try cloud first, fall back to localStorage ──────────
   useEffect(() => {
-    const savedRoster = storageGet(STORE_ROSTER, null);
-    const savedGrades = storageGet(STORE_GRADES, []);
-    if (savedRoster?.managers && savedRoster?.ocs) {
-      setManagers(savedRoster.managers);
-      setOcs(savedRoster.ocs);
-    }
-    if (Array.isArray(savedGrades)) setGrades(savedGrades);
+    let cancelled = false;
+    (async () => {
+      try {
+        const resp = await fetch("/api/data");
+        const data = await resp.json();
+        if (cancelled) return;
+        if (data.cloud) {
+          setCloudOk(true);
+          if (Array.isArray(data.grades) && data.grades.length > 0) {
+            setGrades(data.grades);
+            storageSet(STORE_GRADES, data.grades);
+          } else {
+            // Cloud empty — push localStorage data up if any
+            const local = storageGet(STORE_GRADES, []);
+            if (local.length > 0) {
+              setGrades(local);
+              cloudPost("/api/grades", { grades: local });
+            }
+          }
+          if (data.roster?.managers && data.roster?.ocs) {
+            setManagers(data.roster.managers);
+            setOcs(data.roster.ocs);
+            storageSet(STORE_ROSTER, data.roster);
+          } else {
+            const localRoster = storageGet(STORE_ROSTER, null);
+            if (localRoster?.managers) {
+              setManagers(localRoster.managers);
+              setOcs(localRoster.ocs);
+              cloudPut("/api/data", { roster: localRoster });
+            }
+          }
+          return;
+        }
+      } catch { /* cloud unavailable */ }
+      // Fallback to localStorage
+      if (cancelled) return;
+      setCloudOk(false);
+      const savedRoster = storageGet(STORE_ROSTER, null);
+      const savedGrades = storageGet(STORE_GRADES, []);
+      if (savedRoster?.managers && savedRoster?.ocs) {
+        setManagers(savedRoster.managers);
+        setOcs(savedRoster.ocs);
+      }
+      if (Array.isArray(savedGrades)) setGrades(savedGrades);
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   // ── Cleanup on unmount ────────────────────────────────────────
@@ -87,12 +138,14 @@ export default function QAMasterBot() {
     };
   }, []);
 
-  // ── Persist helpers ───────────────────────────────────────────
+  // ── Persist helpers (localStorage + cloud) ────────────────────
   const persistRoster = useCallback((mgrs, ocsList) => {
     setManagers(mgrs);
     setOcs(ocsList);
-    storageSet(STORE_ROSTER, { managers: mgrs, ocs: ocsList });
-  }, []);
+    const roster = { managers: mgrs, ocs: ocsList };
+    storageSet(STORE_ROSTER, roster);
+    cloudPut("/api/data", { roster });
+  }, [cloudPut]);
 
   const persistGrades = useCallback((newGrades) => {
     setGrades(newGrades);
@@ -249,6 +302,7 @@ export default function QAMasterBot() {
       }
 
       setGrades(prev => { const updated = [grade, ...prev]; storageSet(STORE_GRADES, updated); return updated; });
+      cloudPost("/api/grades", { grades: [grade] });
       setSelected(grade);
       setTimeout(() => { setActiveTab("SCORES"); setExpandedRows({}); }, 400);
       setFormOrgId(""); setFormLink(""); setFormTranscript(""); setFormNotes(""); setFormPartial(false);
@@ -303,7 +357,9 @@ export default function QAMasterBot() {
 
     clearProgress();
     if (results.length > 0) {
-      setGrades(prev => { const updated = [...results.reverse(), ...prev]; storageSet(STORE_GRADES, updated); return updated; });
+      const ordered = [...results.reverse()];
+      setGrades(prev => { const updated = [...ordered, ...prev]; storageSet(STORE_GRADES, updated); return updated; });
+      cloudPost("/api/grades", { grades: ordered });
       setQueue([]);
       setActiveTab("LOG");
     } else {
@@ -331,8 +387,9 @@ export default function QAMasterBot() {
     if (!window.confirm("Delete this grade?")) return;
     const updated = grades.filter(g => g.id !== id);
     persistGrades(updated);
+    cloudDelete("/api/grades?id=" + encodeURIComponent(id));
     if (selected?.id === id) setSelected(null);
-  }, [grades, selected, persistGrades]);
+  }, [grades, selected, persistGrades, cloudDelete]);
 
   // ── Roster CRUD ───────────────────────────────────────────────
   const addManager = useCallback(() => {
@@ -354,8 +411,14 @@ export default function QAMasterBot() {
       managers.map(m => m === oldName ? trimmed : m),
       ocs.map(o => o.mgr === oldName ? { ...o, mgr: trimmed } : o),
     );
-    setGrades(prev => { const updated = prev.map(g => g.mgr === oldName ? { ...g, mgr: trimmed } : g); storageSet(STORE_GRADES, updated); return updated; });
-  }, [managers, ocs, persistRoster]);
+    setGrades(prev => {
+      const updated = prev.map(g => g.mgr === oldName ? { ...g, mgr: trimmed } : g);
+      storageSet(STORE_GRADES, updated);
+      cloudDelete("/api/grades?all=true");
+      cloudPost("/api/grades", { grades: updated });
+      return updated;
+    });
+  }, [managers, ocs, persistRoster, cloudDelete, cloudPost]);
 
   const addOC = useCallback(() => {
     const name = newOCName.trim();
@@ -371,11 +434,12 @@ export default function QAMasterBot() {
 
   const updateOCField = useCallback((ocName, field, value) => {
     persistRoster(managers, ocs.map(o => o.name === ocName ? { ...o, [field]: value } : o));
+    const syncCloud = (updated) => { cloudDelete("/api/grades?all=true"); cloudPost("/api/grades", { grades: updated }); };
     if (field === "name" && value !== ocName) {
-      setGrades(prev => { const updated = prev.map(g => g.oc === ocName ? { ...g, oc: value } : g); storageSet(STORE_GRADES, updated); return updated; });
+      setGrades(prev => { const updated = prev.map(g => g.oc === ocName ? { ...g, oc: value } : g); storageSet(STORE_GRADES, updated); syncCloud(updated); return updated; });
     }
     if (field === "mgr") {
-      setGrades(prev => { const updated = prev.map(g => g.oc === ocName ? { ...g, mgr: value } : g); storageSet(STORE_GRADES, updated); return updated; });
+      setGrades(prev => { const updated = prev.map(g => g.oc === ocName ? { ...g, mgr: value } : g); storageSet(STORE_GRADES, updated); syncCloud(updated); return updated; });
     }
   }, [managers, ocs, persistRoster]);
 
@@ -458,8 +522,10 @@ export default function QAMasterBot() {
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontFamily: "monospace", fontSize: 11, color: C.text3 }}>{grades.length} graded</span>
             <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <div style={{ width: 7, height: 7, borderRadius: "50%", background: C.confHigh }} />
-              <span style={{ fontFamily: "monospace", fontSize: 11, color: C.confHigh, fontWeight: 600 }}>Calibrated</span>
+              <div style={{ width: 7, height: 7, borderRadius: "50%", background: cloudOk === null ? C.text3 : cloudOk ? C.confHigh : C.confMed }} />
+              <span style={{ fontFamily: "monospace", fontSize: 11, color: cloudOk ? C.confHigh : C.confMed, fontWeight: 600 }}>
+                {cloudOk === null ? "Connecting..." : cloudOk ? "Cloud Sync" : "Local Only"}
+              </span>
             </div>
           </div>
         </div>
@@ -693,7 +759,7 @@ export default function QAMasterBot() {
                 }).join("\n");
                 copyText(csv, "CSV copied");
               }} style={{ flex: 1, padding: "10px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.border, background: C.bgSurface, color: C.text2, cursor: "pointer" }}>CSV</button>
-              <button onClick={() => { if (window.confirm("Clear ALL grades?")) persistGrades([]); }} style={{ padding: "10px 16px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.dangerBorder, background: C.dangerSoft, color: C.danger, cursor: "pointer" }}>Clear All</button>
+              <button onClick={() => { if (window.confirm("Clear ALL grades?")) { persistGrades([]); cloudDelete("/api/grades?all=true"); } }} style={{ padding: "10px 16px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.dangerBorder, background: C.dangerSoft, color: C.danger, cursor: "pointer" }}>Clear All</button>
             </div>
             <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
               <button onClick={exportBackup} style={{ flex: 1, padding: "10px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.border, background: C.bgSurface, color: C.text2, cursor: "pointer" }}>Download Backup</button>
