@@ -21,7 +21,7 @@ ACT 5 RUBRIC — 12 ITEMS:
 2. GYM ANALOGY: BOTH gym metaphor AND effort concept.
 3. 30-DAY GOAL: QUESTION asking Pro's goal within 30 days.
 4. WHAT IT MEANS [STRICT]: ALL THREE: (a) open-ended Q probing business IMPACT (b) distinguishable from Item 3 (c) Pro articulates answer.
-5. COMMITMENT [STRICT]: Question/choice requiring Pro response + Pro confirms. Declarative = FAIL.
+5. COMMITMENT [STRICT]: Question/choice requiring Pro response + Pro confirms. Implicit confirmation counts (e.g., "okay," "sounds good," "yeah," "mm-hmm," or proceeding without objection). Declarative statement with NO Pro response at all = FAIL.
 6. ONBOARDING PLAN: Shares document AND explains structure (2+ elements).
 7. ASSIGN TASKS: Tasks with target dates.
 8. TRAINING: Solo = acknowledge + resources. Teams = office + field.
@@ -36,7 +36,7 @@ C3 TEXT ALERT: Word "text" must appear. No "text" = FAIL.
 C4 BUILD URGENCY: Ties CSR AI to not missing customers.
 C5 CARRIER + WALKTHROUGH: BOTH ask carrier AND commit to walkthrough.
 C6 FORWARDING NUMBER: Provides number in forwarding context.
-C7 COMMITMENT TIMING [STRICT]: OC asks QUESTION + Pro confirms. Suggestion = FAIL.
+C7 COMMITMENT TIMING [STRICT]: OC asks QUESTION + Pro confirms. Implicit confirmation counts (e.g., "okay," "sounds good," "yeah," "mm-hmm," or proceeding without objection). Suggestion with NO Pro response at all = FAIL.
 C8 DEMO + UNLIMITED [50%+ miss]: BOTH demo AND unlimited. One without other = FAIL.
 CRITICAL REMINDERS: 1. Item 10: "accept" found? If not = FAIL. If YES = PASS. Do NOT score FAIL when your own evidence contains the required action verb — this is a self-contradiction. 2. Item 12: Search ENTIRE call for phone number — including verbal references to a number shared on screen/document. 3. Item 4: Separate from Item 3? Pro answer? 4. C7: Question or suggestion? 5. C8: Both "demo" AND "unlimited"?
 SCORE CONSISTENCY RULE: Before finalizing each item, verify your score matches your evidence and reasoning. If your evidence contains language that meets the rubric requirement AND your reasoning confirms it meets the requirement, the score MUST be PASS.
