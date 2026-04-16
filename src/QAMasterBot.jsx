@@ -99,6 +99,52 @@ export default function QAMasterBot() {
     storageSet(STORE_GRADES, newGrades);
   }, []);
 
+  // ── Backup / Restore ─────────────────────────────────────────
+  const exportBackup = useCallback(() => {
+    const data = { version: "4.1", exportedAt: new Date().toISOString(), grades, roster: { managers, ocs } };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `qa-master-backup-${today()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [grades, managers, ocs]);
+
+  const importBackup = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (!Array.isArray(data.grades)) throw new Error("Invalid backup file");
+          const merge = grades.length > 0 && !window.confirm(`This will replace your ${grades.length} existing grades.\n\nClick OK to replace, or Cancel to merge (add imported grades to existing).`);
+          if (merge) {
+            const existingIds = new Set(grades.map(g => g.id));
+            const newGrades = data.grades.filter(g => !existingIds.has(g.id));
+            persistGrades([...newGrades, ...grades]);
+          } else {
+            persistGrades(data.grades);
+          }
+          if (data.roster?.managers && data.roster?.ocs) {
+            persistRoster(data.roster.managers, data.roster.ocs);
+          }
+          setToast(`Imported ${data.grades.length} grades`);
+          setTimeout(() => setToast(""), 2200);
+        } catch {
+          setError("Invalid backup file");
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  }, [grades, persistGrades, persistRoster]);
+
   // ── Clipboard ─────────────────────────────────────────────────
   const copyText = useCallback((text, msg) => {
     const showToast = (m) => { setToast(m); setTimeout(() => setToast(""), 2200); };
@@ -648,6 +694,10 @@ export default function QAMasterBot() {
                 copyText(csv, "CSV copied");
               }} style={{ flex: 1, padding: "10px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.border, background: C.bgSurface, color: C.text2, cursor: "pointer" }}>CSV</button>
               <button onClick={() => { if (window.confirm("Clear ALL grades?")) persistGrades([]); }} style={{ padding: "10px 16px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.dangerBorder, background: C.dangerSoft, color: C.danger, cursor: "pointer" }}>Clear All</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+              <button onClick={exportBackup} style={{ flex: 1, padding: "10px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.border, background: C.bgSurface, color: C.text2, cursor: "pointer" }}>Download Backup</button>
+              <button onClick={importBackup} style={{ flex: 1, padding: "10px", borderRadius: 7, fontSize: 13, fontWeight: 600, border: "0.5px solid " + C.border, background: C.bgSurface, color: C.text2, cursor: "pointer" }}>Restore Backup</button>
             </div>
             {filteredGrades.length === 0
               ? <div style={{ ...card, textAlign: "center", color: C.text3, padding: 40 }}>No graded calls</div>
