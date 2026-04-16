@@ -19,7 +19,7 @@ import { createRequire } from "module";
 try {
   const require = createRequire(import.meta.url);
   const dotenv = require("dotenv");
-  dotenv.config();
+  dotenv.config({ override: true });
 } catch {
   // dotenv not installed — rely on shell env vars
 }
