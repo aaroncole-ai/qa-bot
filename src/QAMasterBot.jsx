@@ -65,6 +65,7 @@ export default function QAMasterBot() {
   const [newOCMgr, setNewOCMgr] = useState(DEFAULT_MANAGERS[0]);
   const [editingOC, setEditingOC] = useState(null);
   const [cloudOk, setCloudOk] = useState(null); // null=loading, true=connected, false=local-only
+  const [quickEntry, setQuickEntry] = useState(null); // { oc, week, qaNum }
 
   const abortRef = useRef(null);
   const intervalRef = useRef(null);
@@ -839,9 +840,19 @@ export default function QAMasterBot() {
                               {[1, 2, 3].map(q => {
                                 const g = wkGrades.find(x => x.qaNum === q);
                                 const a5 = g ? calcPct(g.result?.act5 ?? []) : null;
+                                const hasManual = g && !g.result;
                                 let bg = C.borderLight;
-                                if (a5 !== null) bg = a5 >= 85 ? "#22c55e" : "#fca5a5";
-                                return <div key={q} style={{ width: 16, height: 16, borderRadius: 3, background: bg }} />;
+                                if (hasManual) bg = g.manualPass ? "#22c55e" : "#fca5a5";
+                                else if (a5 !== null) bg = a5 >= 85 ? "#22c55e" : "#fca5a5";
+                                return (
+                                  <div key={q} onClick={() => {
+                                    if (g?.result) { setSelected(g); setActiveTab("SCORES"); setExpandedRows({}); }
+                                    else if (!g) setQuickEntry({ oc: oc.name, mgr: oc.mgr, week: wk, qaNum: q });
+                                  }}
+                                    title={g ? (hasManual ? (g.manualPass ? "Pass" : "Fail") + " (manual)" : (a5 ?? "?") + "%") : "Click to log"}
+                                    style={{ width: 16, height: 16, borderRadius: 3, background: bg, cursor: "pointer", border: !g ? "1px dashed " + C.border : "none", transition: "transform 0.1s" }}
+                                  />
+                                );
                               })}
                             </div>
                           </td>
@@ -859,7 +870,7 @@ export default function QAMasterBot() {
               {[
                 { l: "REPS", v: trackerOCList.length },
                 { l: "TOTAL QAS", v: monthGrades.length },
-                { l: "PASS RATE", v: monthGrades.length > 0 ? Math.round((monthGrades.filter(g => { const a = calcPct(g.result?.act5 ?? []); return a !== null && a >= 85; }).length / monthGrades.length) * 100) + "%" : "\u2014" },
+                { l: "PASS RATE", v: monthGrades.length > 0 ? Math.round((monthGrades.filter(g => { if (g.source === "manual") return g.manualPass === true; const a = calcPct(g.result?.act5 ?? []); return a !== null && a >= 85; }).length / monthGrades.length) * 100) + "%" : "\u2014" },
                 { l: "3+ QAS", v: `${trackerOCList.filter(o => monthGrades.filter(g => g.oc === o.name).length >= 3).length}/${trackerOCList.length}` },
               ].map(s => (
                 <div key={s.l} style={{ flex: 1, textAlign: "center", padding: "12px 6px", borderRight: "0.5px solid " + C.border }}>
@@ -987,6 +998,56 @@ export default function QAMasterBot() {
           </div>
         )}
       </div>
+
+      {/* ══════════ QUICK ENTRY MODAL ══════════ */}
+      {quickEntry && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" }} onClick={() => setQuickEntry(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ background: C.bgSurface, borderRadius: 14, padding: 24, width: "92%", maxWidth: 400, boxShadow: "0 20px 60px rgba(0,0,0,.15)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Quick Score — {quickEntry.oc}</h2>
+              <button onClick={() => setQuickEntry(null)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: C.text3 }}>{"\u2715"}</button>
+            </div>
+            <div style={{ fontSize: 12, color: C.text2, marginBottom: 16 }}>
+              Week of {quickEntry.week} · QA #{quickEntry.qaNum}
+            </div>
+            <form onSubmit={e => {
+              e.preventDefault();
+              const fd = new FormData(e.target);
+              const grade = {
+                id: makeId(),
+                oc: quickEntry.oc,
+                mgr: quickEntry.mgr,
+                orgId: fd.get("orgId") || "",
+                callLink: fd.get("callLink") || "",
+                qaNum: quickEntry.qaNum,
+                selfPct: 0,
+                partial: false,
+                source: "manual",
+                date: quickEntry.week,
+                week: quickEntry.week,
+                notes: fd.get("notes") || "",
+                transcript: "",
+                result: null,
+                manualPass: fd.get("score") === "pass",
+              };
+              setGrades(prev => { const updated = [grade, ...prev]; storageSet(STORE_GRADES, updated); return updated; });
+              cloudPost("/api/grades", { grades: [grade] });
+              setQuickEntry(null);
+              setToast("Score logged"); setTimeout(() => setToast(""), 2200);
+            }}>
+              <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                <button type="submit" name="score" value="pass" style={{ flex: 1, padding: "14px 0", borderRadius: 8, border: "2px solid #22c55e", background: "rgba(34,197,94,0.08)", color: "#15803d", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>PASS</button>
+                <button type="submit" name="score" value="fail" style={{ flex: 1, padding: "14px 0", borderRadius: 8, border: "2px solid #fca5a5", background: "rgba(252,165,165,0.08)", color: C.fail, fontSize: 15, fontWeight: 700, cursor: "pointer" }}>FAIL</button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <input name="orgId" placeholder="Org ID (optional)" style={{ padding: "8px 12px", borderRadius: 7, border: "1px solid " + C.border, fontSize: 13 }} />
+                <input name="callLink" placeholder="Call link (optional)" style={{ padding: "8px 12px", borderRadius: 7, border: "1px solid " + C.border, fontSize: 13 }} />
+                <input name="notes" placeholder="Notes (optional)" style={{ padding: "8px 12px", borderRadius: 7, border: "1px solid " + C.border, fontSize: 13 }} />
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ══════════ ROSTER MODAL ══════════ */}
       {rosterOpen && (
